@@ -2,3 +2,4 @@ __pycache__/
 _tmp_selftest.*
 *.pyc
 venv/
+data/foto
