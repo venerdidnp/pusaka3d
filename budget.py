@@ -1,171 +1,119 @@
-"""budget.py: hitung budget memori dan bandwidth citra / video tanpa kompresi.
+"""Module 1 -- memory & bandwidth budget calculator.
 
-Satuan: MB = 10^6 byte, GB = 10^9 byte (storage/jaringan);
-        MiB = 2^20 byte, GiB = 2^30 byte (RAM/VRAM). Setiap angka diberi label.
+Reproduces:
+  Example E6 : 1920x1080 RGB888 frame = 6_220_800 B ~= 6 MB / 5.93 MiB;
+               10 s @ 30 fps = 1_866_240_000 B ~= 1.87 GB / 1.74 GiB;
+               bandwidth ~= 178 MiB/s ~= 1.49 Gbit/s
+  Example E7 : 4096x4096 RGBA8 = 64 MiB; with mips *4/3 ~= 85.3 MiB;
+               8 GiB / 85.3 MiB ~= 96 atlases
+  section "Refresh rate": 24/60/120/144 Hz -> 41.7 / 16.7 / 8.3 / 6.9 ms
 
-Pemakaian:
-  python budget.py --manifest data/manifest.csv [--fps 30] [--seconds 10] [--out report/lab1_budget.md]
-  python budget.py --examples      # contoh 1080p, atlas 4096, waktu per frame
+Run:
+  python budget.py                       # prints the canonical E6/E7 numbers
+  python budget.py --wh 4000 3000 --fps 30 --seconds 10
+  python budget.py --set data/           # per-image + set totals from headers
 """
+from __future__ import annotations
+
 import argparse
-import csv
-import sys
-from pathlib import Path
+import glob
+import os
 
 MB = 10 ** 6
-GB = 10 ** 9
 MiB = 2 ** 20
+GB = 10 ** 9
 GiB = 2 ** 30
 
 
-def decoded_bytes(w, h, channels=3, bits=8):
-    """Byte satu citra ter-decode: W x H x channel x bit / 8."""
-    return w * h * channels * bits // 8
+def bytes_per_frame(w: int, h: int, bpp: int) -> int:
+    """bpp = bits per pixel = channels * bit_depth (RGB888=24, RGBA8=32)."""
+    return w * h * bpp // 8
 
 
-def clip_bytes(frame_bytes, fps, seconds):
-    return frame_bytes * fps * seconds
-
-
-def bandwidth(frame_bytes, fps):
-    """Kembalikan dict bandwidth tanpa kompresi."""
-    bps = frame_bytes * fps
-    return {
-        "B/s": bps,
-        "MB/s": bps / MB,
-        "MiB/s": bps / MiB,
-        "Mbit/s": bps * 8 / 10 ** 6,
-    }
-
-
-def mip_chain_bytes(base_bytes):
-    """Ukuran texture dengan mip chain penuh, pendekatan 4/3."""
+def mip_chain_bytes(base_bytes: int) -> float:
     return base_bytes * 4 / 3
 
 
-def ms_per_frame(hz):
+def frame_ms(hz: float) -> float:
     return 1000.0 / hz
 
 
-def read_manifest(path):
-    rows = []
-    with open(path, newline="", encoding="utf-8") as f:
-        for r in csv.DictReader(f):
-            try:
-                rows.append({
-                    "filename": r["filename"],
-                    "W": int(r["W"]),
-                    "H": int(r["H"]),
-                    "disk": int(r["byte_on_disk"]),
-                })
-            except (KeyError, ValueError, TypeError) as e:
-                raise ValueError(f"baris manifest tidak valid {r!r}: {e}") from e
-    return rows
+def _fmt(nbytes: float) -> str:
+    return (f"{nbytes:,.0f} B  =  {nbytes / MB:.3f} MB  =  {nbytes / MiB:.3f} MiB"
+            f"  =  {nbytes / GiB:.4f} GiB")
 
 
-def build_report(rows, manifest_path, fps=30, seconds=10):
-    L = []
-    L.append("# Budget Lab 1 (dihitung oleh budget.py)")
-    L.append("")
-    L.append(f"Sumber: `{manifest_path}`  |  jumlah citra: {len(rows)}")
-    L.append("")
-    L.append("Satuan: MB = 10^6 byte, MiB = 2^20 byte, GB = 10^9 byte, GiB = 2^30 byte.")
-    L.append("")
-    L.append("## 1. Byte ter-decode per citra (RGB888)")
-    L.append("")
-    L.append("Rumus: byte = W x H x 3.")
-    L.append("")
-    L.append("| No | File | W x H | On-disk (B) | Ter-decode (B) | Ter-decode (MiB) |")
-    L.append("|---:|---|---|---:|---:|---:|")
-    total = 0
-    for i, r in enumerate(rows, 1):
-        d = decoded_bytes(r["W"], r["H"])
-        total += d
-        L.append(f"| {i} | {r['filename']} | {r['W']} x {r['H']} | {r['disk']:,} | {d:,} | {d / MiB:.3f} |")
-    L.append("")
-    L.append("## 2. Working-set seluruh set (ter-decode di RAM)")
-    L.append("")
-    L.append("Rumus: total = jumlah (W x H x 3) semua citra.")
-    L.append("")
-    L.append(f"- Total: {total:,} B")
-    L.append(f"- Total: {total / MB:.3f} MB (basis 10^6)")
-    L.append(f"- Total: {total / MiB:.3f} MiB (basis 2^20)")
-    L.append("")
+def canonical() -> None:
+    print("== Example E6: one 1920x1080 RGB888 frame, then 10 s @ 30 fps ==")
+    bpf = bytes_per_frame(1920, 1080, 24)
+    print(f"  pixels            : {1920 * 1080:,}")
+    print(f"  bytes / frame     : {_fmt(bpf)}")          # 6_220_800
+    clip = bpf * 30 * 10
+    print(f"  10 s @ 30 fps     : {_fmt(clip)}")          # 1_866_240_000
+    bw = bpf * 30
+    print(f"  bandwidth         : {bw / MiB:.1f} MiB/s  =  {bw * 8 / GB:.2f} Gbit/s")
+    print(f"  (H.264 ~8 Mbit/s -> ~{bw * 8 / 8e6:.0f}x smaller than uncompressed)")
 
-    big = max(rows, key=lambda r: r["W"] * r["H"])
-    fw, fh = big["W"], big["H"]
-    fb = decoded_bytes(fw, fh)
-    cb = clip_bytes(fb, fps, seconds)
-    bw = bandwidth(fb, fps)
-    L.append(f"## 3. Flythrough hipotetis {seconds} detik, {fps} fps, tanpa kompresi")
-    L.append("")
-    L.append(f"Resolusi: {fw} x {fh} (citra terbesar di manifest: {big['filename']}).")
-    L.append("")
-    L.append("| Besaran | Rumus | Nilai |")
-    L.append("|---|---|---:|")
-    L.append(f"| Byte per frame | {fw} x {fh} x 3 | {fb:,} B |")
-    L.append(f"| Byte per frame (MB) | byte / 10^6 | {fb / MB:.3f} MB |")
-    L.append(f"| Byte per frame (MiB) | byte / 2^20 | {fb / MiB:.3f} MiB |")
-    L.append(f"| Ukuran klip | byte/frame x {fps} x {seconds} | {cb:,} B |")
-    L.append(f"| Ukuran klip (GB) | byte / 10^9 | {cb / GB:.4f} GB |")
-    L.append(f"| Ukuran klip (GiB) | byte / 2^30 | {cb / GiB:.4f} GiB |")
-    L.append(f"| Bandwidth | byte/frame x {fps} | {bw['B/s']:,} B/s |")
-    L.append(f"| Bandwidth (MB/s) | B/s / 10^6 | {bw['MB/s']:.3f} MB/s |")
-    L.append(f"| Bandwidth (MiB/s) | B/s / 2^20 | {bw['MiB/s']:.3f} MiB/s |")
-    L.append(f"| Bandwidth (Mbit/s) | B/s x 8 / 10^6 | {bw['Mbit/s']:.1f} Mbit/s |")
-    L.append("")
-    return "\n".join(L) + "\n"
+    print("\n== Example E7: 4096x4096 RGBA8 texture atlas ==")
+    base = bytes_per_frame(4096, 4096, 32)
+    print(f"  no mips           : {base / MiB:.1f} MiB")           # 64
+    print(f"  full mip chain    : {mip_chain_bytes(base) / MiB:.1f} MiB")  # 85.3
+    fit = 8 * GiB / mip_chain_bytes(base)
+    print(f"  fit in 8 GiB VRAM : ~{fit:.0f} atlases (before geometry/buffers/targets)")
+    print(f"  200 atlases       : {200 * mip_chain_bytes(base) / GiB:.1f} GiB "
+          f"(> 2x an 8 GiB card -> compression + streaming)")
+
+    print("\n== Refresh rate -> per-frame time budget ==")
+    for hz in (24, 60, 120, 144):
+        print(f"  {hz:3d} Hz : {frame_ms(hz):5.1f} ms/frame")
 
 
-def examples_text():
-    fb = decoded_bytes(1920, 1080)
-    cb = clip_bytes(fb, 30, 10)
-    bw = bandwidth(fb, 30)
-    atlas = decoded_bytes(4096, 4096, channels=4)
-    atlas_mip = mip_chain_bytes(atlas)
-    lines = [
-        "=== Contoh dari modul ===",
-        f"1080p RGB888 per frame : {fb:,} B = {fb / MB:.2f} MB = {fb / MiB:.2f} MiB",
-        f"Klip 10 s @ 30 fps     : {cb:,} B = {cb / GB:.3f} GB = {cb / GiB:.3f} GiB",
-        f"Bandwidth              : {bw['B/s']:,} B/s = {bw['MiB/s']:.1f} MiB/s = {bw['Mbit/s']:.1f} Mbit/s",
-        f"Atlas 4096x4096 RGBA8  : {atlas:,} B = {atlas / MiB:.1f} MiB",
-        f"  dengan mip chain     : {atlas_mip / MiB:.1f} MiB; muat di 8 GiB: {8 * 1024 / (atlas_mip / MiB):.0f} atlas",
-        "Waktu per frame        : " + ", ".join(f"{hz} Hz = {ms_per_frame(hz):.1f} ms" for hz in (24, 60, 120, 144)),
-    ]
-    return "\n".join(lines)
+def custom(w: int, h: int, bpp: int, fps: int, seconds: int) -> None:
+    bpf = bytes_per_frame(w, h, bpp)
+    print(f"{w}x{h}, {bpp} bpp:")
+    print(f"  bytes / frame : {_fmt(bpf)}")
+    if seconds:
+        print(f"  {seconds} s @ {fps} fps : {_fmt(bpf * fps * seconds)}")
+        bw = bpf * fps
+        print(f"  bandwidth     : {bw / MB:.1f} MB/s  =  {bw * 8 / MB:.1f} Mbit/s")
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--manifest", help="path manifest.csv")
+def from_set(folder: str) -> None:
+    from ppm_io import read_header
+    files = sorted(glob.glob(os.path.join(folder, "*.ppm")) +
+                   glob.glob(os.path.join(folder, "*.pgm")))
+    total_dec = 0
+    total_disk = 0
+    print(f"{'file':22s} {'WxH':>12s} {'decoded B':>12s} {'on-disk B':>12s} {'ratio':>7s}")
+    for f in files:
+        w, h, ch = read_header(f)
+        dec = w * h * ch
+        disk = os.path.getsize(f)
+        total_dec += dec
+        total_disk += disk
+        print(f"{os.path.basename(f):22s} {f'{w}x{h}':>12s} {dec:>12,} {disk:>12,} "
+              f"{dec / disk:>6.2f}x")
+    print(f"{'-' * 68}")
+    print(f"{'SET TOTAL':22s} {'':>12s} {total_dec:>12,} {total_disk:>12,} "
+          f"{total_dec / max(total_disk, 1):>6.2f}x")
+    print(f"decoded working set: {total_dec / MiB:.2f} MiB   "
+          f"(at 4000x3000 RGB each: {len(files) * 4000 * 3000 * 3 / MiB:.0f} MiB)")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--wh", nargs=2, type=int, metavar=("W", "H"))
+    ap.add_argument("--bpp", type=int, default=24)
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--seconds", type=int, default=10)
-    ap.add_argument("--out", default="report/lab1_budget.md")
-    ap.add_argument("--examples", action="store_true", help="cetak contoh dari modul")
+    ap.add_argument("--set")
     args = ap.parse_args()
-
-    if args.examples:
-        print(examples_text())
-        if not args.manifest:
-            return
-    if not args.manifest:
-        ap.error("butuh --manifest data/manifest.csv (atau --examples)")
-
-    mpath = Path(args.manifest)
-    if not mpath.exists():
-        print(f"Manifest tidak ada: {mpath}. Jalankan make_manifest.py dulu.", file=sys.stderr)
-        raise SystemExit(1)
-    rows = read_manifest(mpath)
-    if not rows:
-        print(f"Manifest kosong: {mpath}. Tidak ada budget yang bisa dihitung.", file=sys.stderr)
-        raise SystemExit(1)
-
-    text = build_report(rows, args.manifest, args.fps, args.seconds)
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf-8")
-    print(text)
-    print(f"Tersimpan: {out}")
+    if args.set:
+        from_set(args.set)
+    elif args.wh:
+        custom(args.wh[0], args.wh[1], args.bpp, args.fps, args.seconds)
+    else:
+        canonical()
 
 
 if __name__ == "__main__":
