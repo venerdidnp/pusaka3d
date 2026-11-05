@@ -1,5 +1,21 @@
 __pycache__/
-_tmp_selftest.*
 *.pyc
+.pytest_cache/
+.venv/
 venv/
-data/foto
+.DS_Store
+report/bukti
+bukti/
+
+# dibangkitkan oleh make data / make report
+data/*.ppm
+data/*.pgm
+data/*.jpg
+data/*.txt
+data/foto/
+report/*.ppm
+report/report.html
+pusaka3d_alat_lab1/
+skrip/
+report/*.md
+reprt/.md

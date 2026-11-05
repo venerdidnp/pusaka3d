@@ -1,105 +1,99 @@
-# Module 1 -- Digital Representation, Colour & Memory (reference repo)
+# pusaka3d — Praktikum Grafika Komputer, Modul 1
 
-Course: *Grafika Komputer / Computer Graphics* (`25MP7716G030`), S1 Informatika
-semester 5. Companion to `../../Module1_EN.tex`.
+Representasi digital, warna, dan memori: citra dibangun dari nol dengan NumPy
+(tanpa OpenCV/skimage untuk bagian inti). Dikerjakan oleh Venerdi, S1 Informatika,
+Universitas Muhammadiyah Surabaya.
 
-**Rule:** every from-scratch unit is **NumPy only**. Pillow appears solely as
-(a) the single reference call each primitive is matched against and (b) the
-JPG/PNG/WebP/AVIF encoder in `format_compare.py`. No imaging library touches
-the from-scratch code paths.
+Laporan terstruktur dikumpulkan terpisah dari repositori ini.
 
-All inputs are **deterministic** -- `make_data.py` synthesises them with no
-RNG, so the whole study reproduces with no camera and no binary assets in Git.
-Your **graded** input is your own heritage building's photos (Lab 1); this set
-is the documented fallback.
+## Setup
 
-## Quick start
+Python 3.11, NumPy, Pillow, pytest, matplotlib.
 
-```bash
-cd code/Module1
-python -m pip install -r requirements.txt
-make data      # or: python make_data.py --out data
-make test      # or: python tests.py           -> "ALL CHECKS PASSED"
-make report    # or: run the python lines in the Makefile
-# then open report/report.html
+```powershell
+python -m venv venv
+venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 ```
 
-Windows without `make`: use Git Bash / WSL, or run the `python ...` lines from
-the `Makefile` directly.
+Kalau `make` tidak ada, jalankan skrip Python-nya langsung. Kalau `python` tidak
+dikenali, pakai `make PY=python3 ...`.
 
-## Unit table
+## Perintah cepat
 
-| File | Job | Reproduces | From scratch? |
-|---|---|---|---|
-| `ppm_io.py` | P5/P6 PGM/PPM read+write | infrastructure | yes (no imaging lib) |
-| `srgb.py` | sRGB <-> linear (real curve + gamma-2 approx) | E4, E5 decode steps | yes |
-| `make_data.py` | deterministic heritage image set + `manifest.csv` | E1 patch; Case Study inputs | yes |
-| `histogram.py` | histogram from raw codes | Worked Example Step 2 (`max err = 0`) | yes; matched to `numpy.histogram` |
-| `boxblur.py` | 2x2 downscale + 3x3 blur | E1 (`[[6,22,38,54],...]`, mean 54) | yes |
-| `resample.py` | nearest / bilinear / gamma-correct box | E1 nearest==a_ij; bilinear 25/50/75; Step 3 | yes; caveats vs Pillow noted |
-| `luma.py` | RGB->grey: decode, Rec.709, encode | E5 (~126 vs ~118 vs 117) | yes; cross-checked vs Pillow `"L"` |
-| `cvd.py` | deuteranopia/protanopia 3x3 sim + tests | section "Colour-Vision Deficiency" | yes |
-| `metrics.py` | PSNR + simple global SSIM | Step 3 numbers | yes (global SSIM only) |
-| `budget.py` | bytes/frame, clip, bandwidth, mip chain, ms/frame | E6, E7, refresh table | yes |
-| `gamma_resize_bug.py` | the washed-out downscale: diagnose / fix / prove | Step 3/4 | uses `resample.py` |
-| `format_compare.py` | JPG/PNG/WebP/AVIF size + PSNR | E8, Step 5 | Pillow = codec under test |
-| `report.py` | writes `report/budget.md` + `report/report.html` | MASTER 5.13 ship step | -- |
-| `tests.py` | aggregates every self-test; `make test` entry point | MASTER 11.2 | -- |
+| Perintah        | Fungsi                                                 |
+| --------------- | ------------------------------------------------------ |
+| `make data`     | Bangkitkan citra sintetis ke `data/*.ppm`              |
+| `make manifest` | Bangun `data/manifest.csv` dari `data/foto/`           |
+| `make budget`   | Hitung anggaran memori dari manifest                   |
+| `make test`     | Jalankan seluruh tes (`pytest tests -q`)               |
+| `make report`   | Bangkitkan `report/budget.md` dan `report/report.html` |
+| `make clean`    | Hapus cache saja                                       |
 
-## What `make test` asserts (hand-checkable invariants)
+## Data foto
 
-- `ppm_io` P5 and P6 round-trip exactly.
-- sRGB decode/encode round-trip within 1e-9; `linear_to_srgb(0.5)*255` in
-  [187,188]; gamma-2 version ~= 180.3.
-- **Example E1:** running patch mean = 54; `box_blur_2x2_downscale(P)` equals
-  `[[6,22,38,54],[22,38,54,70],[38,54,70,86],[54,70,86,102]]`;
-  `resample_nearest(P,2)` equals `a_ij = 16*(i+j)`.
-- 1-D bilinear of `[0,100]` at t = 0.25/0.5/0.75 gives 25/50/75.
-- `histogram_from_scratch` vs `numpy.histogram`: **max err = 0** for bins
-  2..32.
-- **Example E5:** grey of `(200,100,50)` -- correct (gamma-2) in [124,128],
-  naive Rec.709 weights in [116,120], plain average = 117; grey of a flat 128
-  maps to 128 +/-1.
-- `psnr(x,x)=inf`, `ssim(x,x)=1`, a constant 52-level shift gives
-  `10*log10(255^2/52^2)` dB.
-- **CVD:** a pure red / pure green pair collapses under the deuteranopia
-  matrix; a blue / orange pair survives deuteranopia and protanopia.
-- **Examples E6/E7 exact to the byte:** `1920x1080 RGB888 = 6_220_800`;
-  `x30x10 = 1_866_240_000`; `4096x4096 RGBA8 = 67_108_864 = 64 MiB`;
-  `*4/3 ~= 85.33 MiB`; `1000/60 = 16.67 ms`, `1000/144 = 6.94 ms`.
+15 foto Candi Prambanan dari Wikimedia Commons, disimpan di `data/foto/`
+(tidak di-commit karena besar). Atribusi dan lisensi tiap foto ada di kolom
+`deskripsi` pada `data/manifest.csv`; pemetaan nama berkas ke judul Commons ada
+di `data/sumber_foto.csv`. Foto bisa diunduh ulang dari judul tersebut.
 
-## Notes on fixes applied while verifying
+## Langkah pengerjaan
 
-- `ppm_io._selftest`: NumPy 2.x rejects `uint8_array % 256` (Python int out of
-  `uint8` range) with `OverflowError`; changed to build the test array in
-  default int and `.astype(np.uint8)`.
-- Tuned `make_data.relief()` to near-square-wave chisel ridges
-  (`fx = 0.37`, `tanh` shaping) so the gamma-space downscale error is large
-  and obvious (mean 20 codes / PSNR 21.5 dB) rather than marginal.
-- `make_figures_m1.py`: write the PDFs next to the script (`_out()`), not the
-  caller's CWD.
-- `cvd._legend_demo` / `report.py`: the "good" hue-diverse palette actually
-  fails the grayscale test; added a viridis luminance-ramp palette as the
-  one that passes CVD **and** grayscale (this is the real lesson).
-- `Module1_EN.tex` Case Study transcripts (Steps 2/3/5, the evidence caption,
-  Expected State) updated to the values this run prints.
+### Lab 1 — Alat, data, dan anggaran memori
 
-## Verified
+1. `python check_env.py` mencatat toolchain ke `report/lab1_toolchain.md`.
+2. Kumpulkan foto ke `data/foto/`, lalu `python audit_foto.py` memeriksa resolusi
+   dan kelayakan.
+3. `python make_manifest.py` membuat `data/manifest.csv`;
+   `python fetch_meta.py` mengisi kolom `deskripsi` dari API Commons
+   (ada jeda dan retry untuk HTTP 429; `--paksa` mengisi ulang).
+4. `python contact_sheet.py` membuat lembar kontak
+   `report/bukti/kontak_foto.jpg`.
+5. `python budget.py --manifest data/manifest.csv` menghitung byte hasil decode
+   (W×H×3), working set, dan skenario flythrough 10 detik @ 30 fps ke
+   `report/lab1_budget.md`.
+6. `python decode_vs_disk.py <3 berkas>` membandingkan ukuran decode dengan ukuran
+   di disk ke `report/lab1_decode_vs_disk.md`.
+7. `make data` membangkitkan citra sintetis (`make_data.py`), dengan pembaca/penulis
+   PPM di `ppm_io.py` dan metrik MSE/PSNR/SSIM di `metrics.py`.
 
-| Item | Status | Date | Toolchain |
-|---|---|---|---|
-| `Module1_EN.tex` compiles | **yes** -- Tectonic 0.17.0, 39 pp, no overfull hbox > 7 pt | 2026-09-04 | Windows 11 |
-| `python tests.py` | **ALL CHECKS PASSED** (10/10) | 2026-09-04 | Windows 11, Python 3.12.9, NumPy 2.4.6, Pillow 12.3.0 (webp+avif) |
-| `make data` -> 21 images + `manifest.csv` | **yes** | 2026-09-04 | same |
-| `gamma_resize_bug.py --fix` | **yes** -- mean 20.2, max 42, PSNR 21.5 dB, SSIM 0.962 | 2026-09-04 | same |
-| `format_compare.py` (hifreq + smooth) | **yes** -- table in `Module1_EN.tex` Step 5 | 2026-09-04 | same |
-| `report.py` -> `report/budget.md` + `report/report.html` | **yes** (325 KB, images inline) | 2026-09-04 | same |
-| `figures/make_figures_m1.py` -> 3 PDFs | **yes** | 2026-09-04 | Matplotlib (Agg) |
-| `luma.py --cross-check` vs Pillow `"L"` | **yes** -- mean \|diff\| 0.16 on the desaturated relief; the ~8-code gap is on saturated colour (Example E5) | 2026-09-04 | same |
+### Lab 2 — Warna, resampling, dan aliasing (kode inti dari nol)
 
-End-to-end run: `python make_data.py --out data && python tests.py &&
-python gamma_resize_bug.py --fix --out report/ &&
-python resample.py --image data/relief.ppm --factor 2 --methods naive-box,linear-box --out report/ &&
-python format_compare.py --image data/crop_hifreq.ppm --out report/ &&
-python format_compare.py --image data/crop_smooth.ppm --out report/ &&
-python report.py` -- all green.
+| Berkas                                | Isi                                                     |
+| ------------------------------------- | ------------------------------------------------------- |
+| `srgb.py`                             | Konversi sRGB ke linear dan sebaliknya                  |
+| `histogram.py`                        | Histogram dengan loop                                   |
+| `boxblur.py`                          | Box blur 2×2 dan 3×3                                    |
+| `resample.py`                         | Nearest dan bilinear (pusat piksel)                     |
+| `luma.py`                             | Greyscale Rec.709 di ruang linear                       |
+| `tugas3.py`                           | Gradien terkuantisasi, lebar pita (banding), dithering  |
+| `tugas5.py`                           | Sinyal chirp, aliasing, efek pre-filter                 |
+| `gamma_resize_bug.py`                 | Downscale naif (pada kode sRGB) vs benar (linear)       |
+| `bukti_gamma.py`, `plot_histogram.py` | Bukti visual dan histogram bug gamma ke `report/bukti/` |
+
+Catatan: `gamma_resize_bug.py` ditulis sendiri karena berkas dari instruktur tidak
+diberikan.
+
+Tes: `tests/test_lab2.py`.
+
+### Lab 3 — Format berkas dan simulasi CVD
+
+1. `python format_compare.py <foto> --box X Y UKURAN --label <nama>` membandingkan
+   JPEG (q40/75/92), PNG, WebP (lossless dan q80), dan AVIF q50 lewat ukuran
+   berkas, rasio, dan PSNR. Hasil ke `report/lab3_formats_<label>.md`.
+2. `python baseline.py` membandingkan downscale naif, Pillow BOX, dan versi benar.
+3. `cvd.py` mensimulasikan protanopia dan deuteranopia (matriks Machado 2009 di
+   ruang linear); tes di `tests/test_cvd.py`.
+4. `make report` merangkai tabel dan gambar menjadi `report/report.html`.
+
+## Tes
+
+```powershell
+python -m pytest tests -q
+```
+
+## Pembagian peran
+
+Kode inti Lab 2 (srgb, histogram, boxblur, resample, luma, cvd, tugas3, tugas5,
+diagnosis gamma) dan seluruh teks laporan ditulis sendiri. Alat bantu, tes, dan
+skrip bukti dibuat dengan bantuan asisten AI. Detailnya di `CLAUDE.md`.
