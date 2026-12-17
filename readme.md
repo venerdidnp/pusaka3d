@@ -6,29 +6,78 @@ Universitas Muhammadiyah Surabaya.
 
 Laporan terstruktur dikumpulkan terpisah dari repositori ini.
 
-## Setup
+## Cara menjalankan (panduan demo)
 
-Python 3.11, NumPy, Pillow, pytest, matplotlib.
+Semua perintah dijalankan dari folder repo, di **PowerShell**. Sudah diuji di
+Windows 11 + Python 3.11: 56 tes lulus.
+
+### A. Persiapan (cukup sekali)
 
 ```powershell
-python -m venv venv
+cd C:\Users\venerdi\Documents\pusaka3d
+python -m venv venv                  # lewati jika folder venv sudah ada
 venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-Kalau `make` tidak ada, jalankan skrip Python-nya langsung. Kalau `python` tidak
-dikenali, pakai `make PY=python3 ...`.
+Kalau PowerShell menolak `Activate.ps1` (execution policy), jalankan sekali:
+`Set-ExecutionPolicy -Scope Process Bypass`, lalu aktifkan ulang. Tanda venv aktif:
+prompt berawalan `(venv)`.
 
-## Perintah cepat
+### B. Alur utama (urutan sama dengan target dosen)
 
-| Perintah        | Fungsi                                                 |
-| --------------- | ------------------------------------------------------ |
-| `make data`     | Bangkitkan citra sintetis ke `data/*.ppm`              |
-| `make manifest` | Bangun `data/manifest.csv` dari `data/foto/`           |
-| `make budget`   | Hitung anggaran memori dari manifest                   |
-| `make test`     | Jalankan seluruh tes (`pytest tests -q`)               |
-| `make report`   | Bangkitkan `report/budget.md` dan `report/report.html` |
-| `make clean`    | Hapus cache saja                                       |
+```powershell
+make PY=python data      # 1. bangkitkan 21 citra sintetis ke data/*.ppm
+make PY=python test      # 2. jalankan tes -> harus "56 passed"
+make PY=python report    # 3. tulis report/budget.md dan report/report.html
+start report\report.html   # 4. buka laporan di browser
+```
+
+Catatan: tulis `PY=python` karena di Windows nama `python3` sering mengarah ke stub
+Microsoft Store. Kalau `make` tidak dikenali, pakai padanannya:
+
+```powershell
+python make_data.py
+python -m pytest -q
+python report.py
+```
+
+### C. Perintah tambahan untuk ditunjukkan saat demo
+
+| Perintah | Yang ditunjukkan |
+| --- | --- |
+| `python -m pytest tests -v` | Daftar tiap tes beserta hasilnya (nilai acuan modul) |
+| `python budget.py --manifest data/manifest.csv` | Anggaran memori 15 foto (MB vs MiB), flythrough 10 detik @ 30 fps |
+| `python baseline.py` | PSNR/SSIM downscale naif vs Pillow BOX vs versi benar |
+| `$env:PYTHONPATH="."; python bukti\bukti_gamma.py --papan` | Bug gamma pada papan catur: gambar bukti ke `report\bukti\` |
+| `python format_compare.py data/foto/10_relief_dinding_batu.jpg --box 1400 1400 512 --label relief` | Perbandingan JPEG/PNG/WebP/AVIF: ukuran, rasio, PSNR |
+
+`bukti\bukti_gamma.py` butuh `PYTHONPATH` karena letaknya di subfolder; tanpa itu
+muncul `ModuleNotFoundError: boxblur`.
+
+### D. Kalau ada yang gagal
+
+| Gejala | Penyebab / solusi |
+| --- | --- |
+| `make` tidak dikenali | Pakai tiga perintah Python di bagian B |
+| `ModuleNotFoundError: numpy` | venv belum aktif atau `pip install -r requirements.txt` belum dijalankan |
+| `data/foto` kosong | Foto tidak ikut di-commit (besar). Tanpa foto, `make data`, `make test`, dan `make report` tetap jalan; `format_compare.py` dan `budget.py --manifest data/manifest.csv` butuh foto/manifest-nya |
+| `report/report.html` berubah di `git status` | Normal, file ini dibangkitkan ulang oleh `make report` |
+| Jangan jalankan `make clean` sebelum demo | Targetnya `rm -rf data report`: **ikut menghapus `data/foto/` (foto tidak ada di git, tidak bisa dipulihkan) dan `data/dosen/`**. Tidak perlu dipakai untuk demo |
+
+Persiapan malam sebelumnya: jalankan bagian A dan B sekali sampai selesai, supaya
+tidak ada kejutan di depan dosen.
+
+## Ringkasan target make
+
+| Perintah | Fungsi |
+| --- | --- |
+| `make data` | Bangkitkan citra sintetis ke `data/*.ppm` |
+| `make test` | Jalankan seluruh tes (`pytest -q`) |
+| `make report` | Bangkitkan `report/budget.md` dan `report/report.html` |
+| `make clean` | **Awas:** hapus seluruh `data/` (termasuk `data/foto/`) dan `report/`. Jangan dipakai sebelum demo |
+
+Manifest foto dibuat dengan `python make_manifest.py` (bukan target make).
 
 ## Data foto
 
